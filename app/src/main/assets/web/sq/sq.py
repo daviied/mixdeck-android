@@ -9,6 +9,7 @@ Two connections, both mapped onto the X32-shaped paths the UI uses:
 Not yet tested on hardware.
 """
 import math
+import re
 import socket
 import struct
 import threading
@@ -409,6 +410,64 @@ def match_select(pat, f):
     return f"/ch/{n + 1:02d}" if 0 <= n < N_IN else None
 
 
+# ---------------- console layers ----------------
+# The SQ-5 has 6 layers (A-F) of 16 faders. Which layer the console shows is not in any public protocol.
+# Two sources, picked in Settings: a message learned from the console (press layer keys A, B, C), or the guess
+# below. Layer contents (custom layers) are typed in Settings, because their message is not known either.
+N_LAYERS = 6
+# GUESS, not verified on a console: the shape of the other MixPad surface messages (sub 0x08, 18 18 <msg> 00 <value>),
+# message 0x22, value = layer (A = 0).
+LAYER_MSG = 0x22
+LAYER_GUESS = {"len": 13, "idx": 10, "base": 0,
+               "fixed": [[0, 0x7F], [1, 0x08], [2, 7], [3, 0], [4, 0], [5, 0], [6, 0x18], [7, 0x18], [8, LAYER_MSG], [9, 0], [11, 0], [12, 0]]}
+LAYER_DEFAULT = [{"name": "A", "strips": "ch1-16"}, {"name": "B", "strips": "ch17-32"}, {"name": "C", "strips": "ch33-48"},
+                 {"name": "D", "strips": "fxr1-8, mtx1-3"}, {"name": "E", "strips": "aux1-12, fx1-4"}, {"name": "F", "strips": "dca1-8"}]
+_KIND = {"ch": ("/ch/{:02d}", N_IN), "fxr": ("/fxrtn/{:02d}", N_FXR), "aux": ("/bus/{:02d}", N_AUX), "fx": ("/bus/{:02d}", N_FXS),
+         "mtx": ("/mtx/{:02d}", N_MTX), "dca": ("/dca/{}", N_DCA)}
+_TOK = re.compile(r"^(ch|fxr|aux|fx|mtx|dca)(\d+)(?:-(\d+))?$")
+
+
+def layer_frame(n):
+    return wire(0x08, bytes([0x18, 0x18, LAYER_MSG, 0, n, 0, 0]))
+
+
+def parse_strips(text):
+    """'ch1-8, aux1, -, lr' -> strip base paths ('' = empty fader). Up to 32."""
+    out = []
+    for t in re.split(r"[,\s]+", str(text).strip().lower()):
+        if not t:
+            continue
+        if t in ("-", "x", "empty"):
+            out.append("")
+            continue
+        if t in ("lr", "main"):
+            out.append("/main/st")
+            continue
+        m = _TOK.match(t)
+        if not m:
+            raise ValueError(f"Unknown strip '{t}'. Use ch, fxr, aux, fx, mtx, dca with a number or range, lr, or -.")
+        fmt, mx = _KIND[m[1]]
+        a, b = int(m[2]), int(m[3] or m[2])
+        if not 1 <= a <= b <= mx:
+            raise ValueError(f"'{t}': {m[1]} goes from 1 to {mx}")
+        out += [fmt.format(i + (N_AUX if m[1] == "fx" else 0)) for i in range(a, b + 1)]
+    if len(out) > 32:
+        raise ValueError("A layer has at most 32 faders")
+    return out
+
+
+def parse_layers(defs):
+    defs = list(defs or LAYER_DEFAULT)[:N_LAYERS]
+    return [{"name": str(d.get("name", "") or "ABCDEF"[i])[:12], "strips": parse_strips(d.get("strips", ""))} for i, d in enumerate(defs)]
+
+
+def match_layer(pat, f):
+    if not pat or not _fits(pat, f):
+        return None
+    n = f[pat["idx"]] - pat["base"]
+    return n if 0 <= n < N_LAYERS else None
+
+
 # ---------------- meters and RTA (UDP) ----------------
 # The SQ sends meters over UDP to the port the client gives in the handshake. The layout is NOT known:
 # the default below is a guess. Settings has a JSON editor for it and a recorder for raw packets.
@@ -467,7 +526,7 @@ class SQ(Console):
     kind = "sq"
 
     def __init__(self, slot, ip, name="", midi_ch=0, native=True, select_pat=None, midi_port=MIDI_PORT, native_port=NATIVE_PORT,
-                 meter_cfg=None, udp_port=0):
+                 meter_cfg=None, udp_port=0, layer_pat=None, layers=None):
         super().__init__(slot, ip, name)
         self.meter_cfg = meter_cfg or METER_DEFAULT
         self.udp_port = udp_port
@@ -485,6 +544,7 @@ class SQ(Console):
         self.caps = {"type": "sq", "ch": N_IN, "aux": 0, "fx": N_FXR, "bus": N_AUX + N_FXS, "auxN": N_AUX, "mtx": N_MTX,
                      "dca": N_DCA, "mgrp": N_MG, "mono": False, "full": False, "proc": native, "meters": native, "rta": native, "solo": False,
                      "nameLen": 6, "selLearned": bool(select_pat)}
+        self.set_layers(layer_pat, layers)
         self._defaults()
         self.total_reads = len(MAP)
         threading.Thread(target=self._midi_run, daemon=True).start()
@@ -512,6 +572,7 @@ class SQ(Console):
                 else:
                     s[p] = {"g": .5, "trim": .5, "q": .5, "type": 2, "hpf": .3, "thr": .7, "ratio": 7}.get(last, 0)
         s["/-stat/sel"] = "/ch/01"
+        s["/-stat/layer"] = 0
 
     @property
     def connected(self):
@@ -772,6 +833,16 @@ class SQ(Console):
         b = match_select(self.sel_pat, f)
         if b:
             self._store("/-stat/sel", b, "desk")
+            return
+        n = match_layer(self.layer_pat, f)
+        if n is not None:
+            self._store("/-stat/layer", n, "desk")
+
+    def set_layers(self, pat, layers):
+        """pat: the layer-key message pattern (learned or guessed), or None. layers: parse_layers() output."""
+        self.layer_pat = pat if self.use_native else None
+        self.caps["layers"] = layers or parse_layers(None)
+        self.caps["layerSync"] = bool(self.layer_pat)
 
     # ---- learn the select message ----
     def capture_for(self, secs):

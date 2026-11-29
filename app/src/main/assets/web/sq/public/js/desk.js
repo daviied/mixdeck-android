@@ -13,10 +13,27 @@ const isPhone = () => innerWidth <= 760;
 const screenOnly = () => store.get("deskScreen", false);
 const SEL = "/-stat/sel";
 const selSync = () => store.get("deskSelSync", true);
-function bankSize() {
+function bankSize(max = 12, w = 4.4) {
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
   const side = isPhone() ? 0 : (7.5 + (G.caps && G.caps.mono ? 2 : 1) * 5.6) * rem;
-  return clamp(Math.floor((innerWidth - side) / (4.4 * rem)), isPhone() ? 3 : 4, 12);
+  return clamp(Math.floor((innerWidth - side) / (w * rem)), isPhone() ? 3 : 4, max);
+}
+
+// Console layers (SQ): the layers set in Settings, shown as on the console. page = layer * 100 + part.
+const LAYER = "/-stat/layer";
+const CL = () => ((G.caps && G.caps.layers) || []).filter((l) => l.strips.length);
+const clIdx = () => ((G.caps && G.caps.layers) || []).map((l, i) => (l.strips.length ? i : -1)).filter((i) => i >= 0);
+const layerFollow = () => store.get("deskLayerSync", true);
+// Split a layer evenly when it does not fit: 16 faders on a 14-wide screen give 2 x 8, not 14 + 2.
+function clParts(strips) {
+  const most = bankSize(16, 3.6), parts = Math.max(1, Math.ceil(strips.length / most)), per = Math.ceil(strips.length / parts);
+  return Array.from({ length: parts }, (_, p) => strips.slice(p * per, (p + 1) * per));
+}
+function clGo(li, part = 0) {
+  const pg = li * 100 + part;
+  if (layer === "cl" && page === pg) return false;
+  layer = "cl"; page = pg; store.set("deskLayer", "cl"); store.set("deskPage", pg);
+  return true;
 }
 const listOf = (k) => { const l = layerStrips(k); return k === "bus" && isPhone() ? [...l, "/main/st"] : l; };
 
@@ -320,6 +337,19 @@ function check(label, key, val, fn) {
 
 function buildRail(n) {
   const rail = el("div", "drail"), banks = el("div", "dbanks");
+  if (CL().length) {
+    const g = el("div", "dgroup"); g.append(el("h3", null, "Console layers"));
+    const all = (G.caps.layers || []);
+    for (const li of clIdx()) {
+      const parts = clParts(all[li].strips);
+      parts.forEach((_, p) => {
+        const b = el("button", layer === "cl" && page === li * 100 + p ? "on" : "", parts.length > 1 ? `${all[li].name} ${p + 1}` : all[li].name);
+        b.onclick = () => { clGo(li, p); buildDesk(); };
+        g.append(b);
+      });
+    }
+    banks.append(g);
+  }
   for (const [k, t] of LAYERS) {
     const list = listOf(k);
     if (!list.length) continue;
@@ -338,6 +368,11 @@ function buildRail(n) {
   const sync = check("Sync select with console", "deskSelSync", selSync(), (on) => { if (on) selectFromConsole(); });
   if (!G.caps.selLearned) sync.title = "Learn the console select message in Settings first";
   fn.append(sync);
+  if (CL().length) {
+    const ls = check("Follow console layers", "deskLayerSync", layerFollow(), (on) => { if (on) followLayer(); });
+    if (!G.caps.layerSync) ls.title = "Turn on layer sync in Settings first (guessed or learned)";
+    fn.append(ls);
+  }
   if (G.caps.meters) {
     fn.append(check("Meters", "deskMeters", store.get("deskMeters", true)));
     fn.append(check("Gate lights", "deskGateLeds", store.get("deskGateLeds", true)));
@@ -394,7 +429,13 @@ export function buildDesk() {
     root.append(tab);
   } else root.append(buildRail(n));
   const box = el("div", "dstrips"); box.id = "dstrips";
-  {
+  const all = G.caps.layers || [];
+  if (layer === "cl" && !(all[Math.floor(page / 100)] || {}).strips?.length) { layer = "in"; page = 0; }
+  if (layer === "cl") {
+    const li = Math.floor(page / 100), parts = clParts(all[li].strips);
+    const part = parts[Math.min(page % 100, parts.length - 1)];
+    for (const b of part) box.append(b && stripDef(b) ? buildStrip(b) : el("div", "dstrip blank"));
+  } else {
     let list = listOf(layer);
     if (!list.length) { layer = "in"; list = listOf("in"); }
     const pages = Math.max(1, Math.ceil(list.length / n));
@@ -418,6 +459,15 @@ export function selectFromConsole() {
   if (!selSync() || !G.caps || !G.caps.selLearned || !stripDef(b)) return;
   if (b !== G.selected) select(b);
   if (G.view !== "desk") return;
+  if (layer === "cl") {
+    // Find the strip on the current console layer; without layer follow, also on the others. Never leave console layers.
+    const all = G.caps.layers || [], cur = Math.floor(page / 100);
+    for (const li of [cur, ...(layerFollow() && G.caps.layerSync ? [] : clIdx().filter((i) => i !== cur))]) {
+      const p = clParts((all[li] || { strips: [] }).strips).findIndex((part) => part.includes(b));
+      if (p >= 0) { if (clGo(li, p)) buildDesk(); return; }
+    }
+    return;
+  }
   for (const [k] of LAYERS) {
     const at = k === "fav" ? -1 : listOf(k).indexOf(b);
     if (at < 0) continue;
@@ -452,9 +502,20 @@ grLoop();
 addEventListener("resize", () => {
   if (G.view !== "desk" || !G.caps) return;
   const n = bankSize();
-  if (n !== lastN) { page = Math.floor((page * lastN) / n); buildDesk(); }
+  if (n !== lastN) { if (layer !== "cl") page = Math.floor((page * lastN) / n); buildDesk(); }
 });
+// Go to the layer the console shows.
+export function followLayer(build = true) {
+  if (!layerFollow() || !G.caps || !G.caps.layerSync) return;
+  const li = S.get(LAYER), l = (G.caps.layers || [])[li];
+  if (!l || !l.strips.length) return;
+  if (layer === "cl" && Math.floor(page / 100) === li) return;
+  clGo(li, 0);
+  if (build && G.view === "desk") buildDesk();
+}
+
 onAny((p) => {
+  if (p === LAYER) queueMicrotask(followLayer);
   if (G.view === "desk" && p === SEL) queueMicrotask(selectFromConsole);
 });
 events.addEventListener("sources", (e) => {

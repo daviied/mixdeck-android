@@ -3,7 +3,7 @@ import { S, G, $, el, api, set, store, openStream, events, undo, canUndo, stripD
 import { buildMix, select } from "./mix.js";
 import { buildInspector, initInspector, closePop } from "./inspector.js";
 import { buildSettings, applyDisplay } from "./pages.js";
-import { buildDesk, selectFromConsole } from "./desk.js";
+import { buildDesk, selectFromConsole, followLayer } from "./desk.js";
 import { isFollow, followTabs, enterFollow, exitFollow, initFollow, buildFollowPage } from "./follow.js";
 
 const ICON = {
@@ -22,7 +22,7 @@ function drawNav() {
     b.append(t); b.onclick = () => go(k); n.append(b);
   }
 }
-const BUILD = { mix: () => { buildMix(); buildInspector({}); }, desk: () => { buildMix(); selectFromConsole(); buildDesk(); }, settings: buildSettings, follow: buildFollowPage };
+const BUILD = { mix: () => { buildMix(); buildInspector({}); }, desk: () => { buildMix(); followLayer(false); selectFromConsole(); buildDesk(); }, settings: buildSettings, follow: buildFollowPage };
 function go(v) {
   if (!BUILD[v]) v = "mix";
   if (v !== "desk") closePop();

@@ -51,6 +51,21 @@ def save_cfg(c):
 
 
 CFG = load_cfg()
+
+
+def layer_cfg():
+    """source: guess | learn | off. learned: the pattern from Learn layers. defs: [{name, strips text}]."""
+    lc = CFG.setdefault("layers", {})
+    lc.setdefault("source", "guess")
+    lc.setdefault("learned", None)
+    lc.setdefault("defs", sq.LAYER_DEFAULT)
+    return lc
+
+
+def layer_pat():
+    lc = layer_cfg()
+    return {"guess": sq.LAYER_GUESS, "learn": lc["learned"]}.get(lc["source"])
+
 CONS = {"A": None}
 SIM = sim.SQSim() if MOCK else None
 
@@ -60,6 +75,7 @@ def setup_console():
         CONS["A"].stop()
     c = CFG["console"]
     args = dict(midi_ch=max(0, min(15, int(c.get("midiCh", 1)) - 1)), native=bool(c.get("native", True)), select_pat=CFG.get("select"),
+                layer_pat=layer_pat(), layers=sq.parse_layers(layer_cfg()["defs"]),
                 meter_cfg=CFG.get("meter") or sq.METER_DEFAULT, udp_port=UDP_PORT)
     if SIM:
         CONS["A"] = sq.SQ("A", "127.0.0.1", c.get("name", ""), midi_port=SIM.mport, native_port=SIM.nport, **{**args, "midi_ch": 0})
@@ -109,7 +125,7 @@ def strip_sources(c):
     return {f"/ch/{i + 1:02d}": {"ha": i} for i in range(sq.N_IN)}
 
 
-learn = {"caps": {}, "busy": False}
+learn = {"caps": {}, "busy": False, "what": ""}
 
 
 class DualStackServer(ThreadingHTTPServer):
@@ -232,6 +248,10 @@ class H(BaseHTTPRequestHandler):
                 return self._json(200, {"mock": MOCK})
             if path == "/api/console":
                 return self._json(200, {"config": CFG["console"], "status": statuses(), "select": CFG.get("select")})
+            if path == "/api/layers":
+                lc = layer_cfg()
+                return self._json(200, {"source": lc["source"], "learned": bool(lc["learned"]), "defs": lc["defs"],
+                                        "default": sq.LAYER_DEFAULT})
             if path == "/api/meter":
                 c = CONS["A"]
                 return self._json(200, {"cfg": c.meter_cfg, "default": sq.METER_DEFAULT, "stats": c.udp_stats,
@@ -336,17 +356,71 @@ class H(BaseHTTPRequestHandler):
             CAPTURE.write_text(json.dumps({"note": str(body.get("note", ""))[:500], "time": time.time(), "secs": secs,
                                            "packets": pk}))
             return self._json(200, {"ok": True, "packets": len(pk)})
+        if path == "/api/layers":
+            lc = layer_cfg()
+            src = body.get("source", lc["source"])
+            if src not in ("guess", "learn", "off"):
+                return self._json(400, {"error": "Bad source"})
+            defs = body.get("defs", lc["defs"])
+            try:
+                defs = [{"name": str(d.get("name", ""))[:12], "strips": str(d.get("strips", ""))[:400]} for d in defs][:sq.N_LAYERS]
+                parsed = sq.parse_layers(defs)
+            except (ValueError, AttributeError, TypeError) as e:
+                return self._json(400, {"error": str(e)})
+            lc.update(source=src, defs=defs)
+            save_cfg(CFG)
+            c.set_layers(layer_pat(), parsed)
+            return self._json(200, {"ok": True})
         if path == "/api/sim/desk" and SIM:
-            if "sel" in body:
+            if "layer" in body:
+                SIM.press_layer(int(body["layer"]))
+            elif "sel" in body:
                 SIM.press_sel(int(body["sel"]))
             else:
                 SIM.desk(str(body["path"]), body["value"])
             return self._json(200, {"ok": True})
         return self._json(404, {"error": "Not found"})
 
+    def _learn_layer(self, c, body, step):
+        """Learn the layer-key message: the user presses layer A, B and C, one per step."""
+        lc = layer_cfg()
+        if step == "clear":
+            lc.update(learned=None)
+            save_cfg(CFG)
+            c.set_layers(layer_pat(), c.caps["layers"])
+            return self._json(200, {"ok": True, "msg": "Learned layer message cleared"})
+        step = int(step)
+        if not 1 <= step <= 3:
+            return self._json(400, {"error": "Bad step"})
+        if not c.native_ok:
+            return self._json(409, {"error": "The native connection (TCP 51326) is not up."})
+        if learn["busy"]:
+            return self._json(409, {"error": "Learn is running"})
+        if step == 1 or learn["what"] != "layer":
+            learn["caps"], learn["what"] = {}, "layer"
+        learn["busy"] = True
+        try:
+            learn["caps"][step] = c.capture_for(float(body.get("secs", 3)))
+        finally:
+            learn["busy"] = False
+        if step < 3:
+            return self._json(200, {"ok": True, "frames": len(learn["caps"][step])})
+        if len(learn["caps"]) < 3:
+            return self._json(409, {"error": "Do steps 1 and 2 first"})
+        pat = sq.learn_pattern([learn["caps"][i] for i in (1, 2, 3)])
+        learn["caps"] = {}
+        if not pat:
+            return self._json(422, {"error": "No layer message found. Press one layer key per step: A, then B, then C."})
+        lc.update(learned=pat, source="learn")
+        save_cfg(CFG)
+        c.set_layers(layer_pat(), c.caps["layers"])
+        return self._json(200, {"ok": True, "msg": "Layer keys learned", "pattern": pat})
+
     def _learn(self, c, body):
         """Learn the console's select message: the user presses Sel on inputs 1, 2 and 3, one per step."""
-        step = body.get("step")
+        step, what = body.get("step"), body.get("what", "select")
+        if what == "layer":
+            return self._learn_layer(c, body, step)
         if step == "clear":
             CFG["select"] = None
             save_cfg(CFG)

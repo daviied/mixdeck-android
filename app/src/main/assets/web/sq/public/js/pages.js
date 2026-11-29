@@ -35,6 +35,7 @@ export async function buildSettings() {
   w.append(sec);
 
   const fs = el("div", "sec"); fs.append(el("h2", null, "Console select"), learnBlock()); w.append(fs);
+  w.append(await layersBlock(c.native !== false));
   if (c.native !== false) w.append(await meterBlock());
 
   const ui = el("div", "sec"); ui.append(el("h2", null, "Display"));
@@ -57,6 +58,69 @@ export async function buildSettings() {
   if (!window.MixDeckApp) out.append(lo); // the Android app has no login
   if (G.meta && G.meta.mock) out.prepend(el("p", "warn", "Demo mode: this runs on a simulated SQ (SQ_MOCK=1)."));
   w.append(out); v.append(w);
+}
+
+// Console layers: what each SQ layer holds (typed here), and how the app sees which layer the console shows.
+async function layersBlock(native) {
+  const sec = el("div", "sec"); sec.append(el("h2", null, "Console layers"));
+  const L = await api("/api/layers");
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  let src = native ? L.source : "off";
+  const seg = el("div", "seg");
+  const paint = () => seg.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.k === src));
+  for (const [k, t] of [["guess", "Guessed decoder"], ["learn", "Learned"], ["off", "Off"]]) {
+    const b = el("button", null, t); b.dataset.k = k; b.disabled = !native && k !== "off";
+    b.onclick = async () => {
+      if (k === "learn" && !L.learned) { toast("Learn the layer keys first", true); return; }
+      try { await api("/api/layers", { source: k }); src = k; paint(); toast("Layer sync: " + t); } catch (e) { toast(e.message, true); }
+    };
+    seg.append(b);
+  }
+  paint();
+  const r0 = el("div", "row"); r0.append(el("span", "note", "Layer sync"), seg); sec.append(r0);
+  sec.append(el("p", "note", "The SQ layer-key message is not published. Guessed decoder: a best guess, not tested on a console. Learned: tap Learn layer keys, then press layer A, B and C on the console when asked. If the guess does not follow your console, learn it."));
+  const go = el("button", null, "Learn layer keys"), clr = el("button", null, "Clear learned"), msg = el("b");
+  go.disabled = clr.disabled = !native;
+  go.onclick = async () => {
+    go.disabled = true;
+    try {
+      for (const n of [1, 2, 3]) {
+        msg.textContent = `Press layer ${"ABC"[n - 1]} on the console now (once)…`;
+        const r = api("/api/learn", { what: "layer", step: n, secs: 3 });
+        if (G.meta && G.meta.mock) { await wait(1000); api("/api/sim/desk", { layer: n - 1 }).catch(() => {}); }
+        const j = await r;
+        if (n < 3) { msg.textContent = `Got ${j.frames} messages.`; await wait(600); } else { msg.textContent = j.msg; toast(j.msg); L.learned = true; src = "learn"; paint(); }
+      }
+    } catch (e) { msg.textContent = e.message; toast(e.message, true); }
+    go.disabled = false;
+  };
+  clr.onclick = async () => {
+    try {
+      const j = await api("/api/learn", { what: "layer", step: "clear" });
+      L.learned = false;
+      if (src === "learn") { await api("/api/layers", { source: "off" }); src = "off"; paint(); }
+      toast(j.msg);
+    } catch (e) { toast(e.message, true); }
+  };
+  const r1 = el("div", "row"); r1.append(go, clr, msg); sec.append(r1);
+
+  sec.append(el("p", "note", "What each layer holds, left to right, as set on the console. Use ch, fxr, aux, fx (FX sends), mtx, dca with a number or range, lr for the main, and - for an empty fader. Example: ch1-8, -, aux1-4, dca1-3. Leave a layer empty to hide it."));
+  const rows = [];
+  for (let i = 0; i < 6; i++) {
+    const d = L.defs[i] || { name: "ABCDEF"[i], strips: "" };
+    const nm = el("input"); nm.value = d.name; nm.maxLength = 12; nm.style.width = "5rem";
+    const st = el("input"); st.value = d.strips; st.style.flex = "1"; st.spellcheck = false; st.placeholder = "empty";
+    for (const x of [nm, st]) x.onkeydown = (e) => e.stopPropagation();
+    const r = el("div", "row"); r.append(nm, st); sec.append(r); rows.push([nm, st]);
+  }
+  const save = el("button", "primary", "Save layers"), def = el("button", null, "Factory layout");
+  save.onclick = async () => {
+    try { await api("/api/layers", { defs: rows.map(([n, s]) => ({ name: n.value, strips: s.value })) }); toast("Layers saved"); }
+    catch (e) { toast(e.message, true); }
+  };
+  def.onclick = () => rows.forEach(([n, s], i) => { const d = L.default[i] || { name: "", strips: "" }; n.value = d.name; s.value = d.strips; });
+  const r2 = el("div", "row"); r2.append(save, def); sec.append(r2);
+  return sec;
 }
 
 // Meters and RTA come over UDP in a layout nobody has published. The default is a guess; edit it here.

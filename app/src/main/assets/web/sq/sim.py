@@ -181,6 +181,10 @@ class SQSim:
         """Sel key on the console."""
         self._nsend(select_frame(b3))
 
+    def press_layer(self, n):
+        """Layer key on the console (A = 0). Sends the guessed layer message (sq.LAYER_GUESS)."""
+        self._nsend(sq.layer_frame(n))
+
     def _noise(self):
         n = 0
         while True:  # the real console also sends frames nobody has decoded yet
