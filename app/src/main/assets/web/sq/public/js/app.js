@@ -3,15 +3,17 @@ import { S, G, $, el, api, set, store, openStream, events, undo, canUndo, stripD
 import { buildMix, select } from "./mix.js";
 import { buildInspector, initInspector, closePop } from "./inspector.js";
 import { buildSettings, applyDisplay } from "./pages.js";
+import { buildRta } from "./micrta.js";
 import { buildDesk, selectFromConsole, followLayer } from "./desk.js";
 import { isFollow, followTabs, enterFollow, exitFollow, initFollow, buildFollowPage } from "./follow.js";
 
 const ICON = {
   desk: "M4 3h16v8H4zM7 14v7M12 14v7M17 14v7M5 17h4M10 15h4M15 19h4",
   mix: "M6 3v8m0 4v6M12 3v2m0 4v12M18 3v10m0 4v4M4 11h4v4H4zM10 5h4v4h-4zM16 13h4v4h-4z",
+  rta: "M4 20V14M8 20V9M12 20V12M16 20V6M20 20V11M3 20h18",
   settings: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1",
 };
-const VIEWS = [["mix", "Mix"], ["desk", "DiGiCo"], ["settings", "Settings"]];
+const VIEWS = [["mix", "Mix"], ["desk", "DiGiCo"], ["rta", "RTA"], ["settings", "Settings"]];
 
 function drawNav() {
   if (isFollow()) return followTabs();
@@ -22,7 +24,7 @@ function drawNav() {
     b.append(t); b.onclick = () => go(k); n.append(b);
   }
 }
-const BUILD = { mix: () => { buildMix(); buildInspector({}); }, desk: () => { buildMix(); followLayer(false); selectFromConsole(); buildDesk(); }, settings: buildSettings, follow: buildFollowPage };
+const BUILD = { mix: () => { buildMix(); buildInspector({}); }, desk: () => { buildMix(); followLayer(false); selectFromConsole(); buildDesk(); }, settings: buildSettings, follow: buildFollowPage, rta: buildRta };
 function go(v) {
   if (!BUILD[v]) v = "mix";
   if (v !== "desk") closePop();

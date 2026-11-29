@@ -213,3 +213,11 @@ button.dt.ins.on { background: #c58bff; }
 .dgl i.g.on { background: #38d67a; box-shadow: 0 0 .3rem #38d67a; }
 .dcm { position: absolute; top: .2rem; bottom: .2rem; right: .2rem; width: .36rem; background: #05080b; border-radius: .1rem; overflow: hidden; pointer-events: none; }
 .dcm i { position: absolute; top: 0; left: 0; right: 0; height: 0; background: linear-gradient(#ffb627, #ff4d4d); }
+
+.rtab.mic { color: #78dc8c; border-color: #78dc8c; }
+/* RTA page (device microphone) */
+#v-rta { padding: .6rem; gap: .5rem; }
+.rtabar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.rtabox { flex: 1; min-height: 12rem; position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: .6rem; overflow: hidden; }
+.rtabox canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.rtainfo { font-size: .85rem; color: var(--dim); min-height: 1.2em; font-variant-numeric: tabular-nums; }

@@ -3,6 +3,7 @@ import { S, G, $, el, api, set, store, openStream, events, undo, canUndo, scope,
 import { buildMix, select } from "./mix.js";
 import { buildInspector, initInspector, closePop } from "./inspector.js";
 import { buildFx, buildScenes, buildLink, buildSettings, applyDisplay } from "./pages.js";
+import { buildRta } from "./micrta.js";
 import { buildMidi, initMidi, midi } from "./midi.js";
 import { pr } from "./ui.js";
 import { buildDesk, selectFromConsole } from "./desk.js";
@@ -16,9 +17,10 @@ const ICON = {
   patch: "M7 4v5a5 5 0 0 0 10 0V4M12 14v6",
   link: "M9 15l6-6M8 12l-2 2a3.5 3.5 0 0 0 5 5l2-2M16 12l2-2a3.5 3.5 0 0 0-5-5l-2 2",
   midi: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM7 12h.01M9 8.5h.01M15 8.5h.01M17 12h.01M12 7h.01",
+  rta: "M4 20V14M8 20V9M12 20V12M16 20V6M20 20V11M3 20h18",
   settings: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1",
 };
-const VIEWS = [["mix", "Mix"], ["desk", "DiGiCo"], ["fx", "FX"], ["scenes", "Scenes"], ["patch", "Patch"], ["link", "Link"], ["midi", "MIDI"], ["settings", "Settings"]];
+const VIEWS = [["mix", "Mix"], ["desk", "DiGiCo"], ["fx", "FX"], ["scenes", "Scenes"], ["patch", "Patch"], ["link", "Link"], ["midi", "MIDI"], ["rta", "RTA"], ["settings", "Settings"]];
 
 function drawNav() {
   if (isFollow()) return followTabs();
@@ -29,7 +31,7 @@ function drawNav() {
     b.append(t); b.onclick = () => go(k); n.append(b);
   }
 }
-const BUILD = { mix: () => { buildMix(); buildInspector({}); }, desk: () => { buildMix(); selectFromConsole(); buildDesk(); }, fx: buildFx, scenes: buildScenes, link: buildLink, midi: buildMidi, settings: buildSettings, patch: () => {}, follow: buildFollowPage };
+const BUILD = { mix: () => { buildMix(); buildInspector({}); }, desk: () => { buildMix(); selectFromConsole(); buildDesk(); }, fx: buildFx, scenes: buildScenes, link: buildLink, midi: buildMidi, settings: buildSettings, patch: () => {}, follow: buildFollowPage, rta: buildRta };
 function go(v) {
   if (v !== "desk") closePop();
   G.view = v; if (!isFollow()) store.set("view", v);

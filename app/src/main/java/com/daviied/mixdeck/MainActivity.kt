@@ -1,6 +1,9 @@
 package com.daviied.mixdeck
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.content.pm.PackageManager
+import android.webkit.PermissionRequest
 import android.app.Activity
 import android.app.DownloadManager
 import android.content.Context
@@ -31,6 +34,7 @@ import kotlin.system.exitProcess
 class MainActivity : Activity() {
     private lateinit var web: WebView
     private var fileCb: ValueCallback<Array<Uri>>? = null
+    private var micReq: PermissionRequest? = null
     private val prefs by lazy { getSharedPreferences("mixdeck", Context.MODE_PRIVATE) }
     private val kind get() = prefs.getString("kind", "x32") ?: "x32"
 
@@ -65,6 +69,16 @@ class MainActivity : Activity() {
                 if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR)
                     Toast.makeText(this@MainActivity, m.message(), Toast.LENGTH_LONG).show()
                 return true
+            }
+
+            // Microphone for the mic RTA: ask Android first, then let the page use it.
+            override fun onPermissionRequest(r: PermissionRequest) {
+                val want = r.resources.filter { it == PermissionRequest.RESOURCE_AUDIO_CAPTURE }.toTypedArray()
+                if (want.isEmpty()) { r.deny(); return }
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) { r.grant(want); return }
+                micReq?.deny()
+                micReq = r
+                requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 8)
             }
 
             override fun onShowFileChooser(v: WebView, cb: ValueCallback<Array<Uri>>, p: FileChooserParams): Boolean {
@@ -152,6 +166,13 @@ class MainActivity : Activity() {
                 or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                 or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)
         }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, results: IntArray) {
+        if (requestCode != 8) return super.onRequestPermissionsResult(requestCode, permissions, results)
+        val r = micReq ?: return
+        micReq = null
+        if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) r.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) else r.deny()
     }
 
     @Deprecated("Deprecated in Java")

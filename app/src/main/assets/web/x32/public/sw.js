@@ -1,6 +1,6 @@
 const C = "mixdeck-v15";
 const SHELL = ["/", "/index.html", "/style.css", "/router.css", "/desk.css", "/router.js", "/fxdefs.json", "/manifest.webmanifest", "/icons/icon-192.png",
-  "/js/app.js", "/js/core.js", "/js/ui.js", "/js/eq.js", "/js/mix.js", "/js/inspector.js", "/js/pages.js", "/js/midi.js", "/js/follow.js", "/js/knobs.js", "/js/patchpop.js", "/js/desk.js"];
+  "/js/app.js", "/js/core.js", "/js/ui.js", "/js/eq.js", "/js/mix.js", "/js/inspector.js", "/js/pages.js", "/js/midi.js", "/js/follow.js", "/js/knobs.js", "/js/patchpop.js", "/js/desk.js", "/js/micrta.js"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(C).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== C).map((k) => caches.delete(k)))));

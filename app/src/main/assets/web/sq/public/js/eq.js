@@ -1,5 +1,6 @@
 // EQ maths, EQ graph, dynamics graphs.
-import { S, set, el, clamp, SCL, RATIOS, on, G, meters, store, rta, api, events, stripDef, emit } from "./core.js";
+import { S, set, el, clamp, SCL, RATIOS, on, G, meters, store, rta, api, events, stripDef, emit, toast } from "./core.js";
+import { mic, micOk, micStart, micStop, micOverlay } from "./micrta.js";
 
 const FS = 48000;
 const BC = ["#ff7a59", "#ffd23f", "#38d67a", "#4e9bff", "#e45bd8", "#3fd9e0"];
@@ -52,16 +53,32 @@ export function bandCount() { return 4; }  // SQ PEQ: LF, LM, HM, HF
 const RTA_STEP = Math.pow(18660 / 20, 1 / 99);
 const rtaF = (i) => 20 * Math.pow(RTA_STEP, i);
 let rtaGraphs = 0, rtaOffTimer = 0;
-export const rtaOn = () => !!(G.caps && G.caps.rta) && store.get("eqRta", true);
+// RTA source: the console ("desk") or this device's microphone ("mic"). The button steps off, desk, mic.
+const rtaModes = () => ["off", ...(hasDesk() ? ["desk"] : []), ...(micOk() ? ["mic"] : [])];
+const rtaMode = () => { if (!store.get("eqRta", true)) return "off"; const s = store.get("eqRtaSrc", "desk"); return rtaModes().includes(s) ? s : "off"; };
+const hasDesk = () => !!(G.caps && G.caps.rta);
+export const rtaOn = () => rtaMode() === "desk";
 const rtaSend = (sel) => api("/api/rta", { c: G.slot, sel }, true).catch(() => {});
 
 export function eqGraph(sc, base, n, hasHp, onSel) {
   const box = el("div", "eqbox"), cv = el("canvas"); box.append(cv);
   const def = stripDef(base), rb = el("button", "rtab", "RTA");
-  rb.title = "Show the spectrum of this channel behind the EQ curve";
+  rb.title = "RTA behind the EQ curve: off, console (this channel), or this device's microphone";
   rb.addEventListener("pointerdown", (e) => e.stopPropagation());
-  rb.onclick = () => { store.set("eqRta", !rtaOn()); emit("rtaopt"); };
-  if (G.caps && G.caps.rta) box.append(rb);
+  rb.onclick = () => {
+    const m = rtaModes(), nx = m[(m.indexOf(rtaMode()) + 1) % m.length];
+    if (nx === "off") store.set("eqRta", false); else { store.set("eqRta", true); store.set("eqRtaSrc", nx); }
+    emit("rtaopt");
+  };
+  let ov = null; // mic overlay while this graph shows the mic RTA
+  const micSync = () => {
+    const want = rtaMode() === "mic" && box.isConnected;
+    if (want && !ov) {
+      ov = micOverlay(rtaF, redraw);
+      micStart().then((ok) => { if (!ok) { toast(mic.err, true); store.set("eqRta", false); emit("rtaopt"); } });
+    } else if (!want && ov) { ov.unsub(); ov = null; micStop(); }
+  };
+  if (hasDesk() || micOk()) box.append(rb);
   let selBand = 0, raf = 0;
   const RANGE = 18, css = getComputedStyle(document.documentElement);
   const redraw = () => { if (!raf) raf = requestAnimationFrame(draw); };
@@ -80,7 +97,13 @@ export function eqGraph(sc, base, n, hasHp, onSel) {
       c.strokeStyle = d ? "rgba(255,255,255,.07)" : "rgba(255,255,255,.2)"; c.beginPath(); c.moveTo(0, y(d)); c.lineTo(W, y(d)); c.stroke();
       if (d) { c.fillStyle = "rgba(255,255,255,.35)"; c.fillText((d > 0 ? "+" : "") + d, 3, y(d) + 1); }
     }
-    if (rtaOn() && performance.now() - rta.at < 1000) {
+    if (ov && mic.on) {
+      c.fillStyle = "rgba(120,220,140,.3)";
+      for (let i = 0; i < 100; i++) {
+        const X0 = x(rtaF(i)), X1 = x(rtaF(i + 1)), h = ov.h(i) * H;
+        c.fillRect(X0, H - h, Math.max(1, X1 - X0 - 1), h);
+      }
+    } else if (rtaOn() && performance.now() - rta.at < 1000) {
       c.fillStyle = "rgba(255,210,122,.3)";
       for (let i = 0; i < 100; i++) {
         const X0 = x(rtaF(i)), X1 = x(rtaF(i + 1)), h = (rta.b[i] / 255) * H;
@@ -109,15 +132,16 @@ export function eqGraph(sc, base, n, hasHp, onSel) {
 
   // The console sends RTA data only while a visible graph asks for it.
   const ask = () => { if (rtaOn() && box.isConnected && box.clientWidth && def) rtaSend(def.sel); };
-  const showRta = () => { rb.classList.toggle("on", rtaOn()); redraw(); };
-  const onOpt = () => { showRta(); if (rtaOn()) ask(); else if (def) rtaSend(-1); };
+  const showRta = () => { const m = rtaMode(); rb.textContent = m === "mic" ? "MIC" : "RTA"; rb.classList.toggle("on", m !== "off"); rb.classList.toggle("mic", m === "mic"); redraw(); };
+  const onOpt = () => { showRta(); micSync(); if (rtaOn()) ask(); else if (def) rtaSend(-1); };
   showRta();
   events.addEventListener("rta", redraw); events.addEventListener("rtaopt", onOpt);
   const timer = setInterval(() => { ask(); redraw(); }, 4000);
-  setTimeout(ask, 50);
+  setTimeout(() => { ask(); micSync(); }, 50);
   clearTimeout(rtaOffTimer); rtaGraphs++;
   sc.add(() => {
     clearInterval(timer); events.removeEventListener("rta", redraw); events.removeEventListener("rtaopt", onOpt);
+    if (ov) { ov.unsub(); ov = null; micStop(); }
     rtaGraphs--;
     clearTimeout(rtaOffTimer);
     rtaOffTimer = setTimeout(() => { if (!rtaGraphs && rtaOn()) rtaSend(-1); }, 400);
