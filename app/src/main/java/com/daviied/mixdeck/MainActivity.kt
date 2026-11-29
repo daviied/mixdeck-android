@@ -68,7 +68,7 @@ class MainActivity : Activity() {
             val name = URLUtil.guessFileName(url, cd, mime)
             val req = DownloadManager.Request(Uri.parse(url))
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setDestinationInPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
             (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
             Toast.makeText(this, "Saving $name to Downloads", Toast.LENGTH_SHORT).show()
         }
