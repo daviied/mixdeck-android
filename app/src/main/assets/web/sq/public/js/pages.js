@@ -2,6 +2,7 @@
 import { appBlock } from "./appbridge.js";
 import { G, $, el, api, toast, store, openStream } from "./core.js";
 import { learnBlock } from "./follow.js";
+import { recordLayer } from "./layerrec.js";
 
 export async function buildSettings() {
   const v = $("#v-settings"); v.innerHTML = "";
@@ -104,14 +105,18 @@ async function layersBlock(native) {
   };
   const r1 = el("div", "row"); r1.append(go, clr, msg); sec.append(r1);
 
-  sec.append(el("p", "note", "What each layer holds, left to right, as set on the console. Use ch, fxr, aux, fx (FX sends), mtx, dca with a number or range, lr for the main, and - for an empty fader. Example: ch1-8, -, aux1-4, dca1-3. Leave a layer empty to hide it."));
+  sec.append(el("p", "note", "What each layer holds, left to right, as set on the console. Use ch, fxr, aux, fx (FX sends), mtx, dca with a number or range, lr for the main, and - for an empty fader. Example: ch1-8, -, aux1-4, dca1-3. Leave a layer empty to hide it. Or tap Record and press Sel on the console on each fader of the layer, left to right (Console select must work: learn it above if needed)."));
   const rows = [];
   for (let i = 0; i < 6; i++) {
     const d = L.defs[i] || { name: "ABCDEF"[i], strips: "" };
     const nm = el("input"); nm.value = d.name; nm.maxLength = 12; nm.style.width = "5rem";
     const st = el("input"); st.value = d.strips; st.style.flex = "1"; st.spellcheck = false; st.placeholder = "empty";
     for (const x of [nm, st]) x.onkeydown = (e) => e.stopPropagation();
-    const r = el("div", "row"); r.append(nm, st); sec.append(r); rows.push([nm, st]);
+    const rec = el("button", null, "Record");
+    rec.title = "Press Sel on the console on each fader of this layer, in order";
+    rec.disabled = !native;
+    rec.onclick = () => recordLayer(i, (t) => { st.value = t; });
+    const r = el("div", "row"); r.append(nm, st, rec); sec.append(r); rows.push([nm, st]);
   }
   const save = el("button", "primary", "Save layers"), def = el("button", null, "Factory layout");
   save.onclick = async () => {
@@ -144,7 +149,13 @@ async function meterBlock() {
     catch (e) { toast(e.message, true); }
     rec.disabled = false; rec.textContent = "Record 10 s";
   };
-  const r1 = el("div", "row"); r1.append(save, def);
+  const offb = el("button", m.cfg.off ? "on" : "", m.cfg.off ? "Meters are off: turn on" : "Turn meters off");
+  offb.title = "Use this while the meters jump at random: the layout does not match your console yet";
+  offb.onclick = async () => {
+    try { const cfg = { ...m.cfg }; if (cfg.off) delete cfg.off; else cfg.off = true; await api("/api/meter", { cfg }); toast(cfg.off ? "Meters off" : "Meters on"); buildSettings(); }
+    catch (e) { toast(e.message, true); }
+  };
+  const r1 = el("div", "row"); r1.append(save, def, offb);
   const r2 = el("div", "row"); r2.append(note, rec, dl);
   sec.append(ta, r1, r2);
   return sec;

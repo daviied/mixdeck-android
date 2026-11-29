@@ -238,6 +238,8 @@ def enc(kind, key=None, band=None):
     """(to wire, from wire) for a UI value 0..1 or an index."""
     if kind == "bool":
         return (lambda v: 1 if v else 0), (lambda w: 1 if w else 0)
+    if kind == "nbool":  # the console stores "bypass": 1 = off
+        return (lambda v: 0 if v else 1), (lambda w: 0 if w else 1)
     if kind == "db":
         f, i = SC[key]
         return (lambda n: db_w(f(n))), (lambda w: i(w_db(w)))
@@ -279,7 +281,7 @@ CH_PARAMS = [
     ("/gate/hold", 0x38, 0x0F, 0x12, 0x00, "ms", "hold"),
     ("/delay/on", 0x38, 0x14, 0x0C, 0x00, "bool", None),
     ("/delay/time", 0x38, 0x14, 0x0D, 0x00, "delay", None),
-    ("/insert/on", 0x38, 0x10, 0x0C, 0x00, "bool", None),
+    ("/insert/on", 0x38, 0x10, 0x0C, 0x00, "nbool", None),  # reported reversed on a real SQ5: the register is bypass
 ]
 PROC_PARAMS = [  # inputs, and (not confirmed) mixes and LR
     ("/dyn/on", 0x08, 0x13, 0x0C, 0x00, "bool", None),
@@ -524,6 +526,8 @@ def _byte(db):
 
 def decode_udp(pkt, cfg, old):
     """-> ("m", meter bytes) | ("r", 100 RTA bytes) | None"""
+    if cfg.get("off"):  # meters turned off in Settings (the layout does not match this console)
+        return None
     try:
         v = _values(pkt, cfg)
     except (struct.error, ValueError, TypeError):
@@ -853,6 +857,9 @@ class SQ(Console):
         b = match_select(self.sel_pat, f)
         if b:
             self._store("/-stat/sel", b, "desk")
+            # Every Sel press, also on the strip that is already selected (layer recording needs each press).
+            self._selpress = getattr(self, "_selpress", 0) + 1
+            self._store("/-stat/selpress", f"{self._selpress}|{b}", "desk")
             return
         n = match_layer(self.layer_pat, f)
         if n is not None:

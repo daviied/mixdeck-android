@@ -1,4 +1,5 @@
 // DiGiCo-style desk: fader banks, one touch column per channel, a rotary per fader.
+import { recordLayer } from "./layerrec.js";
 import { S, G, $, el, set, scope, stripDef, layerStrips, stripColor, fmtDb, db2f, meters, faderPath, onPath, store, clamp, SCL, FADER, events, onAny, ownRecent } from "./core.js";
 import { drag, tog } from "./ui.js";
 import { eqThumb, makeMeter, deskMeters, select, SCALE } from "./mix.js";
@@ -347,6 +348,12 @@ function buildRail(n) {
         b.onclick = () => { clGo(li, p); buildDesk(); };
         g.append(b);
       });
+    }
+    if (layer === "cl") {
+      const li = Math.floor(page / 100), rb = el("button", null, `Record ${all[li].name}`);
+      rb.title = "Press Sel on the console on each fader of this layer, in order";
+      rb.onclick = () => recordLayer(li, () => setTimeout(buildDesk, 400));
+      g.append(rb);
     }
     banks.append(g);
   }
