@@ -22,6 +22,7 @@ import android.webkit.WebViewClient
 import android.widget.Toast
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
+import java.io.File
 import java.net.InetSocketAddress
 import java.net.Socket
 import kotlin.concurrent.thread
@@ -102,9 +103,12 @@ class MainActivity : Activity() {
             started = true
             if (!Python.isStarted()) Python.start(AndroidPlatform(this))
             val k = kind
-            val dir = filesDir.absolutePath
             thread(name = "server", isDaemon = true) {
-                try { Python.getInstance().getModule("launcher").callAttr("run", k, dir, PORT) }
+                try {
+                    val root = copyWeb()
+                    Python.getInstance().getModule("launcher").callAttr("run",
+                        File(root, k).absolutePath, File(filesDir, "data/$k").absolutePath, PORT)
+                }
                 catch (e: Throwable) { error = e.toString(); Log.e("MixDeck", "server failed", e) }
             }
         }
@@ -120,6 +124,24 @@ class MainActivity : Activity() {
             val msg = error ?: "The server did not start."
             runOnUiThread { page("#f88", msg) }
         }
+    }
+
+    // The servers read their web files from disk: copy them out of the APK once per app version.
+    private fun copyWeb(): File {
+        val dst = File(filesDir, "web")
+        val stamp = File(dst, ".version")
+        if (stamp.isFile && stamp.readText() == BuildConfig.VERSION_CODE.toString()) return dst
+        dst.deleteRecursively()
+        fun copy(path: String, to: File) {
+            val kids = assets.list(path) ?: emptyArray()
+            if (kids.isEmpty()) {
+                to.parentFile?.mkdirs()
+                assets.open(path).use { i -> to.outputStream().use { i.copyTo(it) } }
+            } else kids.forEach { copy("$path/$it", File(to, it)) }
+        }
+        copy("web", dst)
+        stamp.writeText(BuildConfig.VERSION_CODE.toString())
+        return dst
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

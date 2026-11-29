@@ -46,7 +46,6 @@ chaquopy {
     defaultConfig {
         version = "3.12"
         pyc { src = false }
-        extractPackages("app_x32", "app_sq") // the servers read web files from disk
     }
 }
 
