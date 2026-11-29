@@ -382,7 +382,7 @@ class H(BaseHTTPRequestHandler):
         return self._json(404, {"error": "Not found"})
 
     def _learn_layer(self, c, body, step):
-        """Learn the layer-key message: the user presses layer A, B and C, one per step."""
+        """Learn the layer-key message: the user presses layer A to F, one per step."""
         lc = layer_cfg()
         if step == "clear":
             lc.update(learned=None)
@@ -390,7 +390,8 @@ class H(BaseHTTPRequestHandler):
             c.set_layers(layer_pat(), c.caps["layers"])
             return self._json(200, {"ok": True, "msg": "Learned layer message cleared"})
         step = int(step)
-        if not 1 <= step <= 3:
+        n = sq.N_LAYERS
+        if not 1 <= step <= n:
             return self._json(400, {"error": "Bad step"})
         if not c.native_ok:
             return self._json(409, {"error": "The native connection (TCP 51326) is not up."})
@@ -403,14 +404,14 @@ class H(BaseHTTPRequestHandler):
             learn["caps"][step] = c.capture_for(float(body.get("secs", 3)))
         finally:
             learn["busy"] = False
-        if step < 3:
+        if step < n:
             return self._json(200, {"ok": True, "frames": len(learn["caps"][step])})
-        if len(learn["caps"]) < 3:
-            return self._json(409, {"error": "Do steps 1 and 2 first"})
-        pat = sq.learn_pattern([learn["caps"][i] for i in (1, 2, 3)])
+        if len(learn["caps"]) < n:
+            return self._json(409, {"error": f"Do steps 1 to {n - 1} first"})
+        pat = sq.learn_layers([learn["caps"][i] for i in range(1, n + 1)])
         learn["caps"] = {}
         if not pat:
-            return self._json(422, {"error": "No layer message found. Press one layer key per step: A, then B, then C."})
+            return self._json(422, {"error": "No layer message found. Press one layer key per step: A, B, C, D, E, then F."})
         lc.update(learned=pat, source="learn")
         save_cfg(CFG)
         c.set_layers(layer_pat(), c.caps["layers"])

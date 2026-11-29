@@ -464,8 +464,28 @@ def parse_layers(defs):
 def match_layer(pat, f):
     if not pat or not _fits(pat, f):
         return None
-    n = f[pat["idx"]] - pat["base"]
+    v = f[pat["idx"]]
+    if "values" in pat:  # learned from all 6 keys: the value each key sent
+        return pat["values"].index(v) if v in pat["values"] else None
+    n = v - pat["base"]
     return n if 0 <= n < N_LAYERS else None
+
+
+def learn_layers(caps):
+    """caps: frames captured while layer A, B, C, D, E and F were pressed, one per capture. Finds the message
+    from A, B, C (one byte steps), then keeps the value each key sent, so D-F need not follow the same step."""
+    pat = learn_pattern(caps[:3])
+    if not pat:
+        return None
+    vals = []
+    for c in caps:
+        got = {f[pat["idx"]] for f in c if _fits(pat, f)}
+        if len(got) != 1:
+            return None
+        vals.append(got.pop())
+    if len(set(vals)) != len(vals):
+        return None
+    return dict(pat, values=vals)
 
 
 # ---------------- meters and RTA (UDP) ----------------

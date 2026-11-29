@@ -78,18 +78,18 @@ async function layersBlock(native) {
   }
   paint();
   const r0 = el("div", "row"); r0.append(el("span", "note", "Layer sync"), seg); sec.append(r0);
-  sec.append(el("p", "note", "The SQ layer-key message is not published. Guessed decoder: a best guess, not tested on a console. Learned: tap Learn layer keys, then press layer A, B and C on the console when asked. If the guess does not follow your console, learn it."));
+  sec.append(el("p", "note", "The SQ layer-key message is not published. Guessed decoder: a best guess, not tested on a console. Learned: tap Learn layer keys, then press each layer key, A to F, on the console when asked. If the guess does not follow your console, learn it."));
   const go = el("button", null, "Learn layer keys"), clr = el("button", null, "Clear learned"), msg = el("b");
   go.disabled = clr.disabled = !native;
   go.onclick = async () => {
     go.disabled = true;
     try {
-      for (const n of [1, 2, 3]) {
-        msg.textContent = `Press layer ${"ABC"[n - 1]} on the console now (once)…`;
+      for (const n of [1, 2, 3, 4, 5, 6]) {
+        msg.textContent = `Press layer ${"ABCDEF"[n - 1]} on the console now (once)…`;
         const r = api("/api/learn", { what: "layer", step: n, secs: 3 });
         if (G.meta && G.meta.mock) { await wait(1000); api("/api/sim/desk", { layer: n - 1 }).catch(() => {}); }
         const j = await r;
-        if (n < 3) { msg.textContent = `Got ${j.frames} messages.`; await wait(600); } else { msg.textContent = j.msg; toast(j.msg); L.learned = true; src = "learn"; paint(); }
+        if (n < 6) { msg.textContent = `Got ${j.frames} messages.`; await wait(600); } else { msg.textContent = j.msg; toast(j.msg); L.learned = true; src = "learn"; paint(); }
       }
     } catch (e) { msg.textContent = e.message; toast(e.message, true); }
     go.disabled = false;
