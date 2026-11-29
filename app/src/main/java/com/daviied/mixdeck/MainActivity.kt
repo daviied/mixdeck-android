@@ -9,7 +9,9 @@ import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.os.Environment
+import android.util.Log
 import android.view.View
+import android.webkit.ConsoleMessage
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.URLUtil
@@ -56,6 +58,14 @@ class MainActivity : Activity() {
             }
         }
         web.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+                Log.println(if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR) Log.ERROR else Log.INFO,
+                    "MixDeckWeb", "${m.message()} (${m.sourceId()}:${m.lineNumber()})")
+                if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR)
+                    Toast.makeText(this@MainActivity, m.message(), Toast.LENGTH_LONG).show()
+                return true
+            }
+
             override fun onShowFileChooser(v: WebView, cb: ValueCallback<Array<Uri>>, p: FileChooserParams): Boolean {
                 fileCb?.onReceiveValue(null)
                 fileCb = cb
@@ -79,7 +89,8 @@ class MainActivity : Activity() {
 
     private fun page(color: String, msg: String) {
         val m = msg.replace("&", "&amp;").replace("<", "&lt;")
-        web.loadData("<body style='background:#111418;color:$color;font-family:sans-serif;padding:2em;white-space:pre-wrap'>$m</body>", "text/html", "utf-8")
+        // loadData() cuts the page at '#', so use a base URL.
+        web.loadDataWithBaseURL(null, "<body style='background:#111418;color:$color;font-family:sans-serif;padding:2em;white-space:pre-wrap'>$m</body>", "text/html", "utf-8", null)
     }
 
     private fun startServer() {
@@ -94,7 +105,7 @@ class MainActivity : Activity() {
             val dir = filesDir.absolutePath
             thread(name = "server", isDaemon = true) {
                 try { Python.getInstance().getModule("launcher").callAttr("run", k, dir, PORT) }
-                catch (e: Throwable) { error = e.toString() }
+                catch (e: Throwable) { error = e.toString(); Log.e("MixDeck", "server failed", e) }
             }
         }
         thread(isDaemon = true) {

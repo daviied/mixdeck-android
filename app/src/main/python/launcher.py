@@ -8,6 +8,14 @@ PKG = {"x32": "app_x32", "sq": "app_sq"}
 
 
 def run(kind, data_dir, port):
+    try:
+        _run(kind, data_dir, port)
+    except BaseException:  # SystemExit too: show the whole traceback in the app
+        import traceback
+        raise RuntimeError(traceback.format_exc()) from None
+
+
+def _run(kind, data_dir, port):
     pkg = importlib.import_module(PKG.get(kind, "app_x32"))
     d = os.path.dirname(pkg.__file__)
     data = os.path.join(data_dir, kind)
