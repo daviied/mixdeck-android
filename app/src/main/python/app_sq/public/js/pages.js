@@ -54,7 +54,7 @@ export async function buildSettings() {
   w.append(ui);
   const out = el("div", "sec"); const lo = el("button", null, "Log out");
   lo.onclick = async () => { await api("/api/logout", {}); location.reload(); };
-  out.append(lo);
+  if (!window.MixDeckApp) out.append(lo); // the Android app has no login
   if (G.meta && G.meta.mock) out.prepend(el("p", "warn", "Demo mode: this runs on a simulated SQ (SQ_MOCK=1)."));
   w.append(out); v.append(w);
 }
