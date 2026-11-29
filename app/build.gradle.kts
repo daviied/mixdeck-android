@@ -17,7 +17,7 @@ android {
         targetSdk = 34
         versionCode = vCode
         versionName = "1.0.$vCode"
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") // Python 3.12 has no 32-bit ARM build }
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") } // Python 3.12 has no 32-bit ARM build
     }
     signingConfigs {
         create("release") {
